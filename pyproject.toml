@@ -1,0 +1,17 @@
+[project]
+name = "sky130-opamp-sizing-bench"
+version = "0.0.1"
+description = "Equal-budget benchmark of op-amp sizing optimisers on SkyWater 130 nm, with corner and Monte Carlo yield checks"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = ["numpy>=2.0", "matplotlib>=3.9"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "ngspice: needs the ngspice executable",
+    "pdk: needs the SkyWater sky130 PDK (tools/fetch_pdk.py)",
+    "slow: loads the full PDK library (about 10 s per simulation)",
+]

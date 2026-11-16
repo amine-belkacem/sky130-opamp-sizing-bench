@@ -1,0 +1,71 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+env:
+  # Results in this repository are made with ngspice 47; Ubuntu ships 42.
+  NGSPICE_VERSION: "47"
+  NGSPICE_MD5: "ae9626cb4631ce90241a400aef42bf40"  # SourceForge RSS feed
+  NGSPICE_PREFIX: ${{ github.workspace }}/../ngspice-install
+  SKY130_PDK_ROOT: ${{ github.workspace }}/../pdks
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache ngspice build
+        id: ngspice-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NGSPICE_PREFIX }}
+          key: ngspice-${{ env.NGSPICE_VERSION }}-ubuntu-24.04-v1
+
+      - name: Build ngspice from source
+        if: steps.ngspice-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bison flex
+          cd "$RUNNER_TEMP"
+          curl -sSL -o ngspice.tar.gz \
+            "https://sourceforge.net/projects/ngspice/files/ng-spice-rework/${NGSPICE_VERSION}/ngspice-${NGSPICE_VERSION}.tar.gz/download"
+          echo "${NGSPICE_MD5}  ngspice.tar.gz" | md5sum -c -
+          tar -xzf ngspice.tar.gz
+          cd "ngspice-${NGSPICE_VERSION}"
+          ./configure --prefix="$NGSPICE_PREFIX" --with-x=no --with-readline=no \
+                      --enable-xspice --disable-debug
+          make -j"$(nproc)"
+          make install
+
+      - name: Put ngspice on the PATH
+        run: |
+          echo "$NGSPICE_PREFIX/bin" >> "$GITHUB_PATH"
+          "$NGSPICE_PREFIX/bin/ngspice" --version | head -n 3
+
+      - name: Install Python dependencies
+        run: pip install -r requirements-dev.txt
+
+      # sky130_fd_pr only, about 210 MB; the version is pinned in src/opamp_bench/pdk.py.
+      - name: Cache the sky130 PDK
+        id: pdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.SKY130_PDK_ROOT }}
+          key: sky130-fd-pr-${{ hashFiles('src/opamp_bench/pdk.py', 'tools/fetch_pdk.py') }}
+
+      - name: Fetch the sky130 PDK
+        if: steps.pdk-cache.outputs.cache-hit != 'true'
+        run: python tools/fetch_pdk.py
+
+      - name: Fast tests (analytic, ngspice, reduced library)
+        run: python -m pytest -v -m "not slow"
+
+      - name: Reduced library against the full PDK library
+        run: python -m pytest -v -m slow
