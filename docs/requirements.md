@@ -60,3 +60,9 @@ Minimise power under the constraints. For a candidate that meets every spec, cos
 | R9 | Every number and figure regenerates from one command | yes |
 
 Success does not mean H1 or H2 turn out true. It means each answer is measured, reproducible and defensible.
+
+## 6. J1 decision (23 November 2026)
+
+The hand design ([j1-hand-design.md](j1-hand-design.md)) meets every target at tt with margin (A0 78.6 dB, f_u 17.62 MHz, PM 63.2°, 202.7 µW) after 2 simulations. The specification above is therefore kept unchanged and is now final. The hypotheses are unchanged.
+
+One correction to the first draft: the circuit has 9 design variables, not 8. They are W1, L1 (pair), W3, L3 (mirror), W6, L6 (second stage), Cc, I5 (tail current) and I7 (second-stage current), listed in `src/opamp_bench/opamp.py`. The bias network (IB = 10 µA, M8 = 8/1 µm) is fixed.

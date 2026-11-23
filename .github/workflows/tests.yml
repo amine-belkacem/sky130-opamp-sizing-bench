@@ -15,15 +15,15 @@ jobs:
   tests:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Cache ngspice build
         id: ngspice-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.NGSPICE_PREFIX }}
           key: ngspice-${{ env.NGSPICE_VERSION }}-ubuntu-24.04-v1
@@ -55,7 +55,7 @@ jobs:
       # sky130_fd_pr only, about 210 MB; the version is pinned in src/opamp_bench/pdk.py.
       - name: Cache the sky130 PDK
         id: pdk-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.SKY130_PDK_ROOT }}
           key: sky130-fd-pr-${{ hashFiles('src/opamp_bench/pdk.py', 'tools/fetch_pdk.py') }}

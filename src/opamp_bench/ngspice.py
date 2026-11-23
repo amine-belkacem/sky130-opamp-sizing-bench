@@ -14,12 +14,10 @@ import re
 import shutil
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-
-# Name of the ASCII file written by `wrdata` inside the run folder.
-_DATA_FILE = "vectors.txt"
 
 # Model libraries are copied next to the deck under this name, so netlists
 # say `.lib "models.lib" tt` whatever the path of the repository is
@@ -101,25 +99,48 @@ def version() -> int:
     return int(match.group(1))
 
 
-def build_deck(netlist: str, commands: str, vectors: list[str]) -> str:
-    """Insert a .control block that runs `commands` and dumps `vectors`."""
+@dataclass(frozen=True)
+class Step:
+    """One analysis and the vectors to dump after it.
+
+    `commands` are ngspice control lines (e.g. "op" or "ac dec 50 1 1e9").
+    After them, `vectors` are written to their own file, so an operating
+    point and an AC sweep can come out of the same ngspice process.
+    """
+    commands: str
+    vectors: tuple[str, ...]
+    complex_vectors: bool = False
+
+
+def _data_file(k: int) -> str:
+    return f"vectors{k}.txt"
+
+
+def build_deck_steps(netlist: str, steps: list[Step]) -> str:
+    """Insert a .control block that runs each step and dumps its vectors."""
     lines = netlist.rstrip().splitlines()
     if not lines or lines[-1].strip().lower() != ".end":
         raise ValueError("the netlist must end with a .end line")
-    if not vectors:
-        raise ValueError("ask for at least one vector")
-
+    if not steps:
+        raise ValueError("give at least one analysis step")
     control = [
         ".control",
         "set wr_singlescale",  # one scale column instead of one per vector
         "set wr_vecnames",  # header line with the vector names
         "set numdgt=12",  # enough digits to compare against hand values
-        *commands.strip().splitlines(),
-        f"wrdata {_DATA_FILE} {' '.join(vectors)}",
-        "quit",
-        ".endc",
     ]
+    for k, step in enumerate(steps):
+        if not step.vectors:
+            raise ValueError("ask for at least one vector")
+        control += [*step.commands.strip().splitlines(),
+                    f"wrdata {_data_file(k)} {' '.join(step.vectors)}"]
+    control += ["quit", ".endc"]
     return "\n".join(lines[:-1] + control + [".end", ""])
+
+
+def build_deck(netlist: str, commands: str, vectors: list[str]) -> str:
+    """Single-analysis version of `build_deck_steps`."""
+    return build_deck_steps(netlist, [Step(commands, tuple(vectors))])
 
 
 def parse_wrdata(text: str, complex_vectors: bool = False) -> dict[str, np.ndarray]:
@@ -167,10 +188,25 @@ def run(
 ) -> dict[str, np.ndarray]:
     """Run `commands` on `netlist` and return the requested vectors.
 
+    The result maps each lowercase vector name, plus "scale", to an array.
+    See `run_steps` for the arguments.
+    """
+    step = Step(commands, tuple(vectors), complex_vectors)
+    return run_steps(netlist, [step], model_lib, seed, timeout_s)[0]
+
+
+def run_steps(
+    netlist: str,
+    steps: list[Step],
+    model_lib: Path | None = None,
+    seed: int | None = None,
+    timeout_s: float = DEFAULT_TIMEOUT_S,
+) -> list[dict[str, np.ndarray]]:
+    """Run several analyses in one ngspice process, one result per step.
+
     `model_lib` is copied next to the deck as models.lib.
     `seed` fixes ngspice's random generator (agauss draws of the Monte
     Carlo and mismatch sections), so a sample can be re-simulated exactly.
-    The result maps each lowercase vector name, plus "scale", to an array.
     """
     exe = find_ngspice()
     if seed is not None:
@@ -181,7 +217,7 @@ def run(
         # `.option seed` in the netlist does reproduce them.
         body = netlist.rstrip().splitlines()
         netlist = "\n".join(body[:-1] + [f".option seed={seed}", body[-1]]) + "\n"
-    deck = build_deck(netlist, commands, vectors)
+    deck = build_deck_steps(netlist, steps)
 
     with tempfile.TemporaryDirectory(prefix="opamp_ngspice_") as tmp:
         workdir = Path(tmp)
@@ -228,7 +264,10 @@ def run(
         if bad:
             raise SimulationError(f"ngspice failed (exit code {proc.returncode}):\n{log.strip()}")
 
-        data_path = workdir / _DATA_FILE
-        if not data_path.is_file():
-            raise SimulationError(f"ngspice wrote no {_DATA_FILE}:\n{log.strip()}")
-        return parse_wrdata(data_path.read_text(), complex_vectors=complex_vectors)
+        results = []
+        for k, step in enumerate(steps):
+            data_path = workdir / _data_file(k)
+            if not data_path.is_file():
+                raise SimulationError(f"ngspice wrote no {data_path.name}:\n{log.strip()}")
+            results.append(parse_wrdata(data_path.read_text(), step.complex_vectors))
+        return results

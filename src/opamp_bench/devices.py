@@ -12,6 +12,7 @@ from . import ngspice
 
 VDD = 1.8  # V, nominal supply of the 1.8 V devices
 BIAS = 0.9  # V, |Vgs| = |Vds| = VDD / 2 for the check
+FULL_LIBRARY_TIMEOUT_S = 300
 
 
 def lib_line(section: str, library: Path | None = None) -> str:
@@ -53,10 +54,18 @@ def pair_currents(section: str, library: Path | None = None, seed: int | None = 
     netlist = pair_netlist(section, library, copies=copies, **sizes)
     vectors = [f"i(vdn{k})" for k in range(copies)] + [f"i(vdp{k})" for k in range(copies)]
     model_lib = None
+    timeout_s = ngspice.DEFAULT_TIMEOUT_S
     if library is None:
         from . import pdk
         model_lib = pdk.model_library(section)
-    data = ngspice.run(netlist, "op", vectors, model_lib=model_lib, seed=seed)
+    else:
+        # The full PDK library takes about 10 s to parse on an idle PC. In
+        # one full test run on a busy machine everything ran 5x slower and two
+        # reference runs failed with a SimulationError, most likely the 60 s
+        # limit (the message was cut). Reference runs get more time.
+        timeout_s = FULL_LIBRARY_TIMEOUT_S
+    data = ngspice.run(netlist, "op", vectors, model_lib=model_lib, seed=seed,
+                       timeout_s=timeout_s)
     # A source current is positive flowing into its + node, so the NMOS
     # drain current shows up negative in Vdn.
     return {
